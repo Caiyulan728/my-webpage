@@ -1,5 +1,3 @@
-import { EmotionMetrics } from "./emotion";
-
 export interface AICompanionPayload {
   summary: string;
   supportiveMessage: string;
@@ -20,12 +18,10 @@ export interface EntryCardItem {
 }
 
 export interface EntryCreatePayload {
-  userId: number;
   title: string;
   content: string;
   tags: string[];
   cameraSnapshotUrl?: string | null;
-  emotionMetrics: EmotionMetrics;
 }
 
 export interface TimelineFilters {

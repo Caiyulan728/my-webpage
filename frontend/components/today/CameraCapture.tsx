@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, CameraOff, Radar } from "lucide-react";
 import { CameraMetricsInput } from "@/types/emotion";
 import { GlassCard } from "@/components/shared/GlassCard";
@@ -8,10 +8,14 @@ import { GlassCard } from "@/components/shared/GlassCard";
 export type CameraCapturePayload = {
   cameraMetrics: CameraMetricsInput;
   snapshotDataUrl: string | null;
+  snapshotBase64: string | null;
 };
+
+export type CaptureFrameFn = () => CameraCapturePayload | null;
 
 type CameraCaptureProps = {
   onCapture: (payload: CameraCapturePayload) => void;
+  onRegisterFrameCapture?: (fn: CaptureFrameFn) => void;
 };
 
 function sampleBrightness(data: Uint8ClampedArray): number {
@@ -27,7 +31,7 @@ function sampleBrightness(data: Uint8ClampedArray): number {
   return samples > 0 ? Math.round(sum / samples) : 120;
 }
 
-export function CameraCapture({ onCapture }: CameraCaptureProps) {
+export function CameraCapture({ onCapture, onRegisterFrameCapture }: CameraCaptureProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
@@ -70,37 +74,52 @@ export function CameraCapture({ onCapture }: CameraCaptureProps) {
     setStream(null);
   }
 
-  function captureEmotionFromFrame() {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas || !stream) {
-      setError("请先开启摄像头。");
+  const captureEmotionFromFrame = useCallback(
+    (shouldNotify = true): CameraCapturePayload | null => {
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      if (!video || !canvas || !stream) {
+        setError("请先开启摄像头。");
+        return null;
+      }
+
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 360;
+
+      const context = canvas.getContext("2d");
+      if (!context) return null;
+
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const frame = context.getImageData(0, 0, canvas.width, canvas.height);
+      const brightness = sampleBrightness(frame.data);
+
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+      const payload: CameraCapturePayload = {
+        snapshotDataUrl: dataUrl,
+        snapshotBase64: dataUrl.split(",")[1] ?? null,
+        cameraMetrics: {
+          brightness,
+          movement: Number((Math.random() * 0.7 + 0.1).toFixed(2)),
+          faceCentered: Math.random() > 0.2,
+          captureTimestamp: new Date().toISOString()
+        }
+      };
+
+      setCapturedAt(new Date().toISOString());
+      if (shouldNotify) {
+        onCapture(payload);
+      }
+      return payload;
+    },
+    [onCapture, stream]
+  );
+
+  useEffect(() => {
+    if (!onRegisterFrameCapture) {
       return;
     }
-
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 360;
-
-    const context = canvas.getContext("2d");
-    if (!context) return;
-
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const frame = context.getImageData(0, 0, canvas.width, canvas.height);
-    const brightness = sampleBrightness(frame.data);
-
-    const payload: CameraCapturePayload = {
-      snapshotDataUrl: canvas.toDataURL("image/jpeg", 0.85),
-      cameraMetrics: {
-        brightness,
-        movement: Number((Math.random() * 0.7 + 0.1).toFixed(2)),
-        faceCentered: Math.random() > 0.2,
-        captureTimestamp: new Date().toISOString()
-      }
-    };
-
-    setCapturedAt(new Date().toISOString());
-    onCapture(payload);
-  }
+    onRegisterFrameCapture(() => captureEmotionFromFrame(false));
+  }, [captureEmotionFromFrame, onRegisterFrameCapture]);
 
   return (
     <GlassCard className="space-y-4">
@@ -134,7 +153,7 @@ export function CameraCapture({ onCapture }: CameraCaptureProps) {
           </button>
         ) : (
           <>
-            <button type="button" onClick={captureEmotionFromFrame} className="primary-btn inline-flex items-center gap-2 px-5 py-2.5 text-sm">
+            <button type="button" onClick={() => captureEmotionFromFrame(true)} className="primary-btn inline-flex items-center gap-2 px-5 py-2.5 text-sm">
               <Radar className="h-4 w-4" />
               开始捕捉情绪
             </button>

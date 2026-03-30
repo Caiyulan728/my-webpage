@@ -6,7 +6,7 @@ import { AuroraBackground } from "@/components/ambient/AuroraBackground";
 import { AppNavigation } from "@/components/shared/AppNavigation";
 import { SafetyStatement } from "@/components/shared/SafetyStatement";
 import { SaveSuccessOverlay } from "@/components/shared/SaveSuccessOverlay";
-import { CameraCapture, CameraCapturePayload } from "@/components/today/CameraCapture";
+import { CameraCapture, CameraCapturePayload, CaptureFrameFn } from "@/components/today/CameraCapture";
 import { JournalComposer } from "@/components/today/JournalComposer";
 import { AiResponseCard } from "@/components/today/AiResponseCard";
 import { RiskSupportCard } from "@/components/today/RiskSupportCard";
@@ -16,8 +16,6 @@ import { analyzeEmotion, createEntry, getEntries, riskCheck } from "@/lib/api-cl
 import { pickGentleHint, calculateStreakFromDates } from "@/lib/helpers";
 import { AICompanionPayload, EntryCardItem } from "@/types/entry";
 import { EmotionMetrics, RiskLevel } from "@/types/emotion";
-
-const DEFAULT_USER_ID = 1;
 
 function buildPreviewMessage(emotion: EmotionMetrics): AICompanionPayload {
   const emotionLine =
@@ -43,6 +41,7 @@ export default function TodayPage() {
   const [content, setContent] = useState("");
   const [tagsText, setTagsText] = useState("");
   const [cameraPayload, setCameraPayload] = useState<CameraCapturePayload | null>(null);
+  const [captureFrameForAnalyze, setCaptureFrameForAnalyze] = useState<CaptureFrameFn | null>(null);
   const [emotionResult, setEmotionResult] = useState<EmotionMetrics | null>(null);
   const [aiResponse, setAiResponse] = useState<AICompanionPayload | null>(null);
   const [riskLevel, setRiskLevel] = useState<RiskLevel | null>(null);
@@ -84,9 +83,21 @@ export default function TodayPage() {
     setErrorMessage(null);
     setIsAnalyzing(true);
     try {
+      let latestCameraPayload = cameraPayload;
+      if (captureFrameForAnalyze) {
+        const liveCapture = captureFrameForAnalyze();
+        if (liveCapture) {
+          latestCameraPayload = liveCapture;
+          setCameraPayload(liveCapture);
+        }
+      }
+
+      const base64Image = latestCameraPayload?.snapshotBase64 ?? "";
+
       const analyzed = await analyzeEmotion({
         text: mergedText,
-        cameraMetrics: cameraPayload?.cameraMetrics ?? null
+        imageData: base64Image || undefined,
+        cameraMetrics: latestCameraPayload?.cameraMetrics ?? null
       });
       setEmotionResult(analyzed);
       setRiskLevel(analyzed.riskLevel);
@@ -110,10 +121,6 @@ export default function TodayPage() {
       setErrorMessage("记录内容不能为空。");
       return;
     }
-    if (!emotionResult) {
-      setErrorMessage("请先完成一次情绪分析再保存。");
-      return;
-    }
 
     setErrorMessage(null);
     setIsSaving(true);
@@ -124,12 +131,10 @@ export default function TodayPage() {
         .filter(Boolean);
 
       const payload = await createEntry({
-        userId: DEFAULT_USER_ID,
         title: title.trim() || "今天的心情碎片",
         content: content.trim(),
         tags,
-        cameraSnapshotUrl: cameraPayload?.snapshotDataUrl ?? null,
-        emotionMetrics: emotionResult
+        cameraSnapshotUrl: cameraPayload?.snapshotBase64 ?? null
       });
 
       setAiResponse(payload.entry.aiResponse);
@@ -156,7 +161,12 @@ export default function TodayPage() {
         className="relative mx-auto grid max-w-6xl gap-5 px-4 pt-3 md:px-7 lg:grid-cols-[1.5fr_0.7fr]"
       >
         <div className="space-y-5">
-          <CameraCapture onCapture={(payload) => setCameraPayload(payload)} />
+          <CameraCapture
+            onCapture={(payload) => setCameraPayload(payload)}
+            onRegisterFrameCapture={(captureFn) => {
+              setCaptureFrameForAnalyze(() => captureFn);
+            }}
+          />
           <JournalComposer
             title={title}
             content={content}
@@ -166,7 +176,6 @@ export default function TodayPage() {
             onTagsTextChange={setTagsText}
             onAnalyze={handleAnalyze}
             onSave={handleSave}
-            hasEmotionResult={Boolean(emotionResult)}
             isAnalyzing={isAnalyzing}
             isSaving={isSaving}
           />

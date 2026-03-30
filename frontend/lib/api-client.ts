@@ -1,3 +1,4 @@
+import axios, { AxiosError, AxiosRequestConfig } from "axios";
 import {
   AnalyzeEmotionRequest,
   AnalyzeEmotionResponse,
@@ -6,6 +7,7 @@ import {
   FriendMock,
   GetEntriesResponse,
   GetEntryDetailResponse,
+  LoginResponse,
   RiskCheckRequest,
   RiskCheckResponse,
   SaveEntryResponse,
@@ -13,23 +15,40 @@ import {
 } from "@/types/api";
 import { TimelineFilters } from "@/types/entry";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
-
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(options?.headers ?? {})
-    },
-    cache: "no-store"
-  });
-
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
+const apiClient = axios.create({
+  baseURL: "http://127.0.0.1:8000",
+  headers: {
+    "Content-Type": "application/json"
   }
+});
 
-  const payload = (await response.json()) as ApiEnvelope<T>;
+apiClient.interceptors.request.use((config) => {
+  if (typeof window !== "undefined") {
+    const token = window.localStorage.getItem("access_token");
+    if (token) {
+      config.headers = config.headers ?? {};
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  }
+  return config;
+});
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error: AxiosError) => {
+    if (error.response?.status === 401 && typeof window !== "undefined") {
+      window.localStorage.removeItem("access_token");
+      if (window.location.pathname !== "/login") {
+        window.location.href = "/login";
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+async function request<T>(config: AxiosRequestConfig): Promise<T> {
+  const response = await apiClient.request<ApiEnvelope<T>>(config);
+  const payload = response.data;
   if (!payload.success) {
     throw new Error(payload.message || "请求失败");
   }
@@ -46,61 +65,83 @@ function buildQueryString(filters?: TimelineFilters): string {
   return built ? `?${built}` : "";
 }
 
+export async function loginWithPassword(username: string, password: string): Promise<LoginResponse> {
+  const form = new URLSearchParams();
+  form.set("username", username);
+  form.set("password", password);
+
+  const response = await apiClient.post<LoginResponse>("/auth/login", form, {
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded"
+    }
+  });
+  return response.data;
+}
+
 export async function analyzeEmotion(payload: AnalyzeEmotionRequest): Promise<AnalyzeEmotionResponse> {
-  return request<AnalyzeEmotionResponse>("/api/analyze/emotion", {
+  return request<AnalyzeEmotionResponse>({
+    url: "/api/analyze/emotion",
     method: "POST",
-    body: JSON.stringify({
+    data: {
       text: payload.text,
-      camera_metrics: payload.cameraMetrics ?? null
-    })
+      image_data: payload.imageData || null,
+      camera_metrics: payload.cameraMetrics ?? {}
+    }
   });
 }
 
 export async function riskCheck(payload: RiskCheckRequest): Promise<RiskCheckResponse> {
-  return request<RiskCheckResponse>("/api/risk/check", {
+  return request<RiskCheckResponse>({
+    url: "/api/risk/check",
     method: "POST",
-    body: JSON.stringify({
+    data: {
       text: payload.text,
       emotion_metrics: payload.emotionMetrics ?? {}
-    })
+    }
   });
 }
 
 export async function createEntry(payload: CreateEntryRequest): Promise<SaveEntryResponse> {
-  return request<SaveEntryResponse>("/api/entries", {
+  return request<SaveEntryResponse>({
+    url: "/api/entries",
     method: "POST",
-    body: JSON.stringify({
-      user_id: payload.userId,
+    headers: {
+      "Content-Type": "application/json"
+    },
+    data: {
       title: payload.title,
       content: payload.content,
       tags: payload.tags,
       camera_snapshot_url: payload.cameraSnapshotUrl ?? null,
-      emotion_metrics: {
-        sadness_level: payload.emotionMetrics.sadnessLevel,
-        happiness_level: payload.emotionMetrics.happinessLevel,
-        anxiety_level: payload.emotionMetrics.anxietyLevel,
-        stress_level: payload.emotionMetrics.stressLevel,
-        calm_level: payload.emotionMetrics.calmLevel,
-        primary_emotion: payload.emotionMetrics.primaryEmotion,
-        confidence: payload.emotionMetrics.confidence,
-        risk_level: payload.emotionMetrics.riskLevel
-      }
-    })
+      emotion_metrics: null
+    }
   });
 }
 
 export async function getEntries(filters?: TimelineFilters): Promise<GetEntriesResponse> {
-  return request<GetEntriesResponse>(`/api/entries${buildQueryString(filters)}`);
+  return request<GetEntriesResponse>({
+    url: `/api/entries${buildQueryString(filters)}`,
+    method: "GET"
+  });
 }
 
 export async function getEntryById(id: number): Promise<GetEntryDetailResponse> {
-  return request<GetEntryDetailResponse>(`/api/entries/${id}`);
+  return request<GetEntryDetailResponse>({
+    url: `/api/entries/${id}`,
+    method: "GET"
+  });
 }
 
 export async function getStats(range: "month" | "quarter" | "year"): Promise<StatsResponse> {
-  return request<StatsResponse>(`/api/stats?range=${range}`);
+  return request<StatsResponse>({
+    url: `/api/stats?range=${range}`,
+    method: "GET"
+  });
 }
 
 export async function getMockFriends(): Promise<FriendMock[]> {
-  return request<FriendMock[]>("/api/friends/mock");
+  return request<FriendMock[]>({
+    url: "/api/friends/mock",
+    method: "GET"
+  });
 }

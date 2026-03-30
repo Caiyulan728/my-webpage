@@ -9,6 +9,7 @@ export interface ApiEnvelope<T> {
 
 export interface AnalyzeEmotionRequest {
   text: string;
+  imageData?: string;
   cameraMetrics?: CameraMetricsInput | null;
 }
 
@@ -23,6 +24,11 @@ export interface AnalyzeEmotionResponse extends EmotionMetrics {
 export interface RiskCheckRequest {
   text: string;
   emotionMetrics?: Partial<EmotionMetrics>;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type?: string;
 }
 
 export interface RiskCheckResponse {

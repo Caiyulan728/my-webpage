@@ -7,7 +7,6 @@ type JournalComposerProps = {
   tagsText: string;
   isAnalyzing: boolean;
   isSaving: boolean;
-  hasEmotionResult: boolean;
   onTitleChange: (value: string) => void;
   onContentChange: (value: string) => void;
   onTagsTextChange: (value: string) => void;
@@ -21,7 +20,6 @@ export function JournalComposer({
   tagsText,
   isAnalyzing,
   isSaving,
-  hasEmotionResult,
   onTitleChange,
   onContentChange,
   onTagsTextChange,
@@ -65,7 +63,7 @@ export function JournalComposer({
         <button
           type="button"
           onClick={onSave}
-          disabled={!hasEmotionResult || isSaving}
+          disabled={isSaving}
           className="secondary-btn inline-flex items-center gap-2 px-5 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-45"
         >
           <Save className="h-4 w-4" />
